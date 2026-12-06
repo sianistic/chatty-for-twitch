@@ -118,6 +118,11 @@ async function createFixture(options = {}) {
   });
 
   const { window } = dom;
+  // jsdom has no layout; model a visible chat viewport before booting Canty.
+  Object.defineProperties(window.HTMLElement.prototype, {
+    clientHeight: { configurable: true, get: () => 480 },
+    clientWidth: { configurable: true, get: () => 340 }
+  });
   const nativeDocumentQuerySelectorAll =
     window.document.querySelectorAll.bind(window.document);
   const nativeElementMatches = window.Element.prototype.matches;
@@ -943,6 +948,7 @@ test("jump-to-latest control restores the bottom position", async () => {
   } });
   const { document, Event } = dom.window;
   const list = document.querySelector(".chatty-list");
+  list.dispatchEvent(new dom.window.WheelEvent("wheel", { deltaY: -100 }));
   list.scrollTop = 100;
   list.dispatchEvent(new Event("scroll"));
   const jump = document.querySelector(".chatty-jump");
@@ -1171,6 +1177,7 @@ test("busy chat virtualizes history and renders older messages while scrolling",
     "only the viewport and a small overscan buffer should exist in the live DOM"
   );
   const list = document.querySelector(".chatty-list");
+  list.dispatchEvent(new dom.window.WheelEvent("wheel", { deltaY: -100 }));
   list.scrollTop = 0;
   list.dispatchEvent(new Event("scroll"));
 

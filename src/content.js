@@ -4,7 +4,6 @@
   const core = globalThis.ChattyCore;
   const VIRTUAL_OVERSCAN = 10;
   const VIRTUAL_ROW_HEIGHT = 28;
-  const VIRTUAL_VIEWPORT_FALLBACK = 480;
   const VIRTUAL_HEIGHT_BLOCK = 64;
   const OUTGOING_ECHO_TTL = 15000;
   const messageTime = new Intl.DateTimeFormat([], { hour: "2-digit", minute: "2-digit" });
@@ -34,6 +33,9 @@
     virtualDirty: false,
     lastScrollMax: 0,
     internalScrollTop: null,
+    scrollInputUntil: 0,
+    scrollPointerActive: false,
+    scrollInputAbort: null,
     highlightMatcher: null,
     viewerName: "",
     replyInteractionUntil: 0,
@@ -64,7 +66,7 @@
     unreadCount: 0,
     isModerator: false,
     pinnedSignature: "",
-    dismissedPinnedSignature: "",
+    pinnedMode: "preview",
     predictionSignature: "",
     route: window.location.href,
     rescanTimer: 0,
@@ -254,11 +256,11 @@
           <strong>PINNED</strong>
           <span class="chatty-pinned-meta"></span>
           <div class="chatty-pinned-actions">
-            <button type="button" class="chatty-pinned-open">View</button>
+            <button type="button" class="chatty-pinned-open" aria-controls="chatty-pinned-content" aria-expanded="false">View</button>
             <button type="button" class="chatty-pinned-hide">Hide</button>
           </div>
         </div>
-        <div class="chatty-pinned-content"></div>
+        <div id="chatty-pinned-content" class="chatty-pinned-content" tabindex="-1" role="region" aria-label="Pinned message text"></div>
       </aside>
       <aside class="chatty-prediction" aria-label="Active Twitch Prediction" aria-live="polite" hidden>
         <div class="chatty-prediction-header">
@@ -303,6 +305,7 @@
           <button type="button" class="chatty-tab is-active" data-settings-tab="chat" aria-pressed="true">Chat</button>
           <button type="button" class="chatty-tab" data-settings-tab="performance" aria-pressed="false">Performance</button>
           <button type="button" class="chatty-tab" data-settings-tab="automation" aria-pressed="false">Automation</button>
+          <button type="button" class="chatty-tab" data-settings-tab="updates" aria-pressed="false">Updates</button>
         </nav>
         <section data-settings-panel="chat">
           <label>Highlight users <input data-setting="highlightUsers" placeholder="user1, user2"></label>
@@ -356,10 +359,18 @@
           </label>
           <small class="chatty-settings-note">A channel opens once when its state changes from offline to live.</small>
         </section>
+        <section data-settings-panel="updates" hidden>
+          <p class="chatty-installed-version"></p>
+          <div class="chatty-update-log" aria-label="Update log"></div>
+        </section>
         <p class="chatty-save-error" role="alert" hidden>Could not save settings. Please try again.</p>
         <button type="button" class="chatty-save">Save settings</button>
       </div>`;
 
+    const installedVersion = chrome.runtime.getManifest?.().version || "";
+    panel.querySelector(".chatty-installed-version").textContent = installedVersion
+      ? `Canty for Twitch · Installed version ${installedVersion}` : "Canty for Twitch";
+    globalThis.CantyUpdates?.render(panel.querySelector(".chatty-update-log"), installedVersion);
     const actions = panel.querySelector(".chatty-actions");
     const searchToggle = makeButton("", "Find in chat", toggleChatSearch);
     searchToggle.setAttribute("aria-controls", "chatty-search");
@@ -381,6 +392,13 @@
     state.virtualBottom = panel.querySelector(".chatty-virtual-bottom");
     state.list.addEventListener("scroll", handleVirtualScroll, { passive: true });
     state.list.addEventListener("wheel", handleVirtualWheel, { passive: true });
+    state.list.addEventListener("keydown", handleVirtualScrollKey);
+    state.list.addEventListener("pointerdown", handleVirtualPointerDown, { passive: true });
+    state.scrollInputAbort = new AbortController();
+    const scrollInputOptions = { signal: state.scrollInputAbort.signal, passive: true, capture: true };
+    document.addEventListener("pointerup", handleVirtualPointerEnd, scrollInputOptions);
+    document.addEventListener("pointercancel", handleVirtualPointerEnd, scrollInputOptions);
+    window.addEventListener("blur", resetVirtualScrollInput, scrollInputOptions);
     if (typeof ResizeObserver === "function") {
       state.virtualResizeObserver = new ResizeObserver(scheduleVirtualRender);
       state.virtualResizeObserver.observe(state.list);
@@ -407,7 +425,7 @@
     searchPanel.addEventListener("keydown", handleChatSearchKeys);
     state.jumpButton = panel.querySelector(".chatty-jump");
     state.jumpButton.addEventListener("click", jumpToLatest);
-    panel.querySelector(".chatty-pinned-open").addEventListener("click", openNativePinned);
+    panel.querySelector(".chatty-pinned-open").addEventListener("click", togglePinnedMessage);
     panel.querySelector(".chatty-pinned-hide").addEventListener("click", hidePinnedMessage);
     panel.querySelector(".chatty-prediction-open").addEventListener("click", openNativePrediction);
     panel.querySelector(".chatty-thread-close").addEventListener("click", closeThread);
@@ -434,6 +452,7 @@
 
   function switchSettingsTab(event) {
     const selected = event.currentTarget.dataset.settingsTab;
+    state.root.querySelector(".chatty-save").hidden = selected === "updates";
     for (const tab of state.root.querySelectorAll("[data-settings-tab]")) {
       const active = tab.dataset.settingsTab === selected;
       tab.classList.toggle("is-active", active);
@@ -828,8 +847,7 @@
     }
     if (highlightsChanged) state.highlightMatcher = null;
     if (emotesChanged) {
-      state.pinnedSignature = "";
-      syncPinnedMessage();
+      syncPinnedMessage(true);
       if (state.threadAnchor) state.threadDirty = true;
       hideAutocomplete();
       hideEmoteCard({});
@@ -850,21 +868,56 @@
   }
 
   function handleVirtualWheel(event) {
-    if (state.followLatest && !event.ctrlKey && event.deltaY < 0 && state.list.scrollTop > 0) {
+    if (event.ctrlKey || !event.deltaY) return;
+    state.scrollInputUntil = performance.now() + 1000;
+    if (state.followLatest && event.deltaY < 0 && state.list.scrollTop > 0) {
       state.followLatest = false;
       scheduleVirtualRender();
     }
   }
 
+  function handleVirtualScrollKey(event) {
+    if (event.isComposing || event.altKey || event.metaKey ||
+        event.target.closest("input, textarea, select, button, [contenteditable='true']")) return;
+    if (!["ArrowUp", "ArrowDown", "PageUp", "PageDown", "Home", "End", " "].includes(event.key)) return;
+    state.scrollInputUntil = performance.now() + 1000;
+    const upward = ["ArrowUp", "PageUp", "Home"].includes(event.key) || (event.key === " " && event.shiftKey);
+    if (upward && state.list.scrollTop > 0) {
+      state.followLatest = false;
+      scheduleVirtualRender();
+    }
+  }
+
+  function handleVirtualPointerDown(event) {
+    if (event.button !== 0) return;
+    state.scrollPointerActive = true;
+    state.scrollInputUntil = performance.now() + 1000;
+  }
+
+  function handleVirtualPointerEnd() {
+    if (!state.scrollPointerActive) return;
+    state.scrollPointerActive = false;
+    // Allow touch momentum to finish after the pointer is released.
+    state.scrollInputUntil = performance.now() + 1000;
+  }
+
+  function resetVirtualScrollInput() {
+    state.scrollPointerActive = false;
+    state.scrollInputUntil = 0;
+  }
+
   function handleVirtualScroll() {
     const { scrollTop, scrollHeight, clientHeight } = state.list;
+    if (!clientHeight || !state.list.clientWidth) return;
     const internal = state.internalScrollTop;
     state.internalScrollTop = null;
     if (internal !== null && Math.abs(scrollTop - internal) <= 0.5) return;
 
     const max = Math.max(0, scrollHeight - clientHeight);
-    // Resizing can generate a scroll event even though the reader didn't move.
-    if (max === state.lastScrollMax && state.search.target === null) {
+    // Layout, focus, and browser restoration also emit scroll events. Only a
+    // reader's input may turn off live following; otherwise repair the position.
+    const readerScrolled = state.scrollPointerActive || performance.now() < state.scrollInputUntil;
+    if (readerScrolled && max === state.lastScrollMax && state.search.target === null) {
       state.followLatest = max - scrollTop <= 1;
     }
     scheduleVirtualRender();
@@ -890,6 +943,7 @@
 
   function jumpToLatest() {
     if (!state.list) return;
+    resetVirtualScrollInput();
     selectChatSearchMatch(null);
     state.followLatest = true;
     renderVirtualWindow(true);
@@ -988,6 +1042,7 @@
     search.target = index;
     updateChatSearchStatus();
     if (index === null) return;
+    resetVirtualScrollInput();
     state.followLatest = false;
     scheduleVirtualRender();
   }
@@ -1103,25 +1158,30 @@
     return { meta, fragments, signature, nativeNode: node };
   }
 
-  function syncPinnedMessage() {
+  function syncPinnedMessage(force = false) {
     if (!state.root) return;
     const nativePinned = Array.from(document.querySelectorAll(SELECTORS.pinned))
       .find((node) => !state.root.contains(node));
     const pinned = readPinnedMessage(nativePinned);
     const panel = state.root.querySelector(".chatty-pinned");
-    if (!pinned || pinned.signature === state.dismissedPinnedSignature) {
+    if (!pinned) {
       panel.hidden = true;
-      if (!pinned) state.pinnedSignature = "";
+      state.pinnedSignature = "";
+      state.pinnedMode = "preview";
       return;
     }
-    if (pinned.signature === state.pinnedSignature && !panel.hidden) return;
-    state.pinnedSignature = pinned.signature;
-    panel.dataset.signature = pinned.signature;
-    panel.querySelector(".chatty-pinned-meta").textContent = pinned.meta;
-    const content = panel.querySelector(".chatty-pinned-content");
-    content.replaceChildren();
-    appendFragments(content, pinned.fragments);
+    const changed = pinned.signature !== state.pinnedSignature;
+    if (changed) state.pinnedMode = "preview";
+    if (changed || force) {
+      state.pinnedSignature = pinned.signature;
+      panel.querySelector(".chatty-pinned-meta").textContent = pinned.meta;
+      const content = panel.querySelector(".chatty-pinned-content");
+      content.replaceChildren();
+      appendFragments(content, pinned.fragments);
+      content.scrollTop = 0;
+    }
     panel.hidden = false;
+    renderPinnedMode();
   }
 
   function mutationsTouchSelector(records, selector) {
@@ -1149,21 +1209,33 @@
     });
   }
 
-  function openNativePinned() {
-    const nativePinned = Array.from(document.querySelectorAll(SELECTORS.pinned))
-      .find((node) => !state.root?.contains(node));
-    const button = Array.from(nativePinned?.querySelectorAll("button") || [])
-      .find((candidate) => /expand|view/i.test(
-        `${candidate.getAttribute("aria-label") || ""} ${candidate.textContent || ""}`
-      ));
-    button?.click();
+  function renderPinnedMode() {
+    const panel = state.root?.querySelector(".chatty-pinned");
+    if (!panel) return;
+    const hidden = state.pinnedMode === "hidden";
+    const expanded = state.pinnedMode === "expanded";
+    const content = panel.querySelector(".chatty-pinned-content");
+    const toggle = panel.querySelector(".chatty-pinned-open");
+    panel.dataset.mode = state.pinnedMode;
+    content.hidden = hidden;
+    content.tabIndex = expanded ? 0 : -1;
+    toggle.textContent = hidden ? "Show" : expanded ? "Collapse" : "View";
+    toggle.setAttribute("aria-expanded", String(expanded));
+    panel.querySelector(".chatty-pinned-hide").hidden = hidden;
+    if (!expanded) content.scrollTop = 0;
+  }
+
+  function togglePinnedMessage() {
+    state.pinnedMode = state.pinnedMode === "preview" ? "expanded" : "preview";
+    renderPinnedMode();
   }
 
   function hidePinnedMessage() {
     const panel = state.root?.querySelector(".chatty-pinned");
     if (!panel) return;
-    state.dismissedPinnedSignature = panel.dataset.signature || state.pinnedSignature;
-    panel.hidden = true;
+    state.pinnedMode = "hidden";
+    renderPinnedMode();
+    panel.querySelector(".chatty-pinned-open").focus({ preventScroll: true });
   }
 
   function firstText(node, selectors) {
@@ -1791,8 +1863,10 @@
 
   function renderVirtualWindow(force = false) {
     const { list, search } = state;
-    if (!list) return;
-    const viewport = list.clientHeight || VIRTUAL_VIEWPORT_FALLBACK;
+    // Hidden chat has zero geometry. Keep the current rows and measurements
+    // until ResizeObserver schedules a render after it becomes visible again.
+    if (!list || !list.clientHeight || !list.clientWidth) return;
+    const viewport = list.clientHeight;
     const anchor = state.followLatest ? null : virtualScrollAnchor(list.scrollTop);
     trimMessageHistory();
     refreshChatSearch();
@@ -2319,6 +2393,7 @@
     state.nativeComposerAbort?.abort();
     state.nativeComposerResizeObserver?.disconnect();
     state.virtualResizeObserver?.disconnect();
+    state.scrollInputAbort?.abort();
     cancelAnimationFrame(state.virtualRenderFrame);
     clearTimeout(state.virtualRenderTimer);
     state.nativeComposer?.classList.remove("chatty-native-composer");
@@ -2349,6 +2424,8 @@
     state.virtualDirty = false;
     state.lastScrollMax = 0;
     state.internalScrollTop = null;
+    resetVirtualScrollInput();
+    state.scrollInputAbort = null;
     state.highlightMatcher = null;
     state.viewerName = "";
     state.replyInteractionUntil = 0;
@@ -2375,7 +2452,7 @@
     state.unreadCount = 0;
     state.isModerator = false;
     state.pinnedSignature = "";
-    state.dismissedPinnedSignature = "";
+    state.pinnedMode = "preview";
     state.predictionSignature = "";
     document.documentElement.classList.remove("chatty-active");
   }

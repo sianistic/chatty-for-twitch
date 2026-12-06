@@ -8,9 +8,12 @@ and actual extension behavior consistent.
 
 Run:
 
-```powershell
+Requires Node.js 22+ and Python 3; browser tests also require Google Chrome.
+
+```sh
 npm install
 npm test
+npm run test:browser
 npm run package
 ```
 

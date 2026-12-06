@@ -4,7 +4,7 @@
 }
 
 body {
-  width: 270px;
+  width: 310px;
   margin: 0;
   padding: 14px;
   color: #efeff1;
@@ -32,6 +32,15 @@ header img {
   object-fit: contain;
 }
 
+header div {
+  display: grid;
+  gap: 3px;
+}
+
+header strong {
+  font-weight: 650;
+}
+
 .switch-row {
   padding: 10px;
   background: #18181b;
@@ -46,5 +55,66 @@ p {
 
 .muted {
   color: #9b9ba5;
+  font-size: 12px;
+}
+
+.update-log {
+  margin-top: 16px;
+  border-top: 1px solid #303037;
+  padding-top: 12px;
+}
+
+.update-log summary {
+  color: #cfb0ff;
+  cursor: pointer;
+  font-weight: 600;
+  padding: 2px 0;
+}
+
+.update-log section {
+  padding-top: 14px;
+}
+
+#release-list {
+  max-height: 300px;
+  overflow-y: auto;
+  padding-right: 6px;
+}
+
+.update-log h3 {
+  margin: 0 0 6px;
+  font-size: 13px;
+}
+
+.canty-update-installed {
+  margin-left: 6px;
+  padding: 2px 5px;
+  border-radius: 4px;
+  color: #dfcaff;
+  background: #30233e;
+  font-size: 10px;
+  font-weight: 500;
+}
+
+.update-log ul {
+  margin: 0;
+  padding-left: 18px;
+  line-height: 1.45;
+  color: #c3c3cc;
+}
+
+.update-log li + li {
+  margin-top: 6px;
+}
+
+summary:focus-visible,
+input:focus-visible,
+#release-list:focus-visible {
+  outline: 2px solid #a970ff;
+  outline-offset: 3px;
+}
+
+.error {
+  color: #ffb3bf;
   font-size: 12px;
 }

@@ -1,12 +1,12 @@
 {
   "name": "canty-for-twitch",
-  "version": "0.10.1",
+  "version": "0.10.2",
   "private": true,
   "description": "Chatterino-inspired replacement chat for Twitch.",
   "scripts": {
     "test": "node --test",
-    "test:browser": "node tests/chat-scroll-regression.mjs && node tests/chat-scroll-regression.mjs burst",
-    "package": "powershell -ExecutionPolicy Bypass -File ./scripts/package.ps1"
+    "test:browser": "node tests/chat-scroll-regression.mjs && node tests/chat-scroll-regression.mjs burst && node tests/chat-scroll-regression.mjs input && node tests/chat-scroll-regression.mjs updates && node tests/pinned-message-regression.mjs",
+    "package": "python3 scripts/package.py"
   },
   "devDependencies": {
     "jsdom": "^26.1.0"
