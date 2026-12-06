@@ -117,16 +117,17 @@ permission disclosures.
 
 ## Development
 
-Requirements: Node.js 20 or newer and PowerShell on Windows.
+Requires Node.js 22+, Python 3, and Google Chrome for browser regression tests.
 
-```powershell
-npm install
+```sh
+npm ci
 npm test
+npm run test:browser
 npm run package
 ```
 
 The release archive is written to
-[`dist/chatty-for-twitch.zip`](dist/chatty-for-twitch.zip). Upload that ZIP to
+`dist/canty-for-twitch-0.10.2.zip` (also written as `dist/chatty-for-twitch.zip` for the upload workflow). Upload that ZIP to
 the Chrome Web Store; do not ZIP the repository root manually.
 
 Run `npm run test:browser` with Node.js 22 or newer and Chrome to exercise

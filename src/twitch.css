@@ -205,7 +205,11 @@
 
 .chatty-pinned {
   position: relative;
+  display: flex;
+  flex-direction: column;
   flex: 0 0 auto;
+  max-height: 45%;
+  min-height: 0;
   padding: 9px 10px 10px 12px;
   background: #17151d;
   border-bottom: 1px solid #37313f;
@@ -218,6 +222,7 @@
 
 .chatty-pinned-header {
   display: flex;
+  flex: 0 0 auto;
   min-width: 0;
   align-items: center;
   gap: 7px;
@@ -263,11 +268,33 @@
 }
 
 .chatty-pinned-content {
+  min-height: 0;
   max-height: 55px;
   overflow: hidden;
   color: #e1dfe5;
   font-size: 12px;
   line-height: 1.35;
+}
+
+.chatty-pinned[data-mode="expanded"] .chatty-pinned-content {
+  max-height: 220px;
+  overflow-y: auto;
+  overflow-wrap: anywhere;
+  overscroll-behavior: contain;
+}
+
+.chatty-pinned[data-mode="hidden"] .chatty-pinned-header {
+  margin-bottom: 0;
+}
+
+.chatty-pinned [hidden] {
+  display: none;
+}
+
+.chatty-pinned button:focus-visible,
+.chatty-pinned-content:focus-visible {
+  outline: 2px solid #a970ff;
+  outline-offset: 2px;
 }
 
 .chatty-prediction {
@@ -859,7 +886,7 @@
 
 .chatty-settings-tabs {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1.45fr) minmax(0, 1.2fr);
+  grid-template-columns: minmax(0, 0.7fr) minmax(0, 1.35fr) minmax(0, 1.2fr) minmax(0, 0.9fr);
   gap: 4px;
   margin-bottom: 12px;
   padding: 3px;
@@ -960,4 +987,45 @@
   margin: -2px 0 12px;
   color: #b1b1bb;
   line-height: 1.35;
+}
+
+.chatty-installed-version {
+  margin: 0 0 12px;
+  color: #d7c8ff;
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.chatty-update-log .canty-update-release + .canty-update-release {
+  margin-top: 16px;
+  padding-top: 12px;
+  border-top: 1px solid #3a3a42;
+}
+
+.chatty-update-log h3 {
+  margin: 0 0 6px;
+  font-size: 13px;
+}
+
+.chatty-update-log ul {
+  margin: 0;
+  padding-left: 18px;
+  color: #c8c8cf;
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.chatty-update-log li + li {
+  margin-top: 5px;
+}
+
+.chatty-update-log .canty-update-installed {
+  margin-left: 8px;
+  color: #c7adff;
+  font-size: 11px;
+  font-weight: normal;
+}
+
+.chatty-save[hidden] {
+  display: none;
 }

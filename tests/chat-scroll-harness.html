@@ -55,6 +55,7 @@
     <script>
       globalThis.chrome = {
         runtime: {
+          getManifest: () => ({ version: "0.10.2" }),
           getURL: (path) => new URL(`../${path}`, location).href,
           sendMessage: async () => ({ ok: false }),
         },
@@ -98,6 +99,7 @@
       }
     </script>
     <script src="../src/core.js"></script>
+    <script src="../src/updates.js"></script>
     <script src="../src/content.js"></script>
     <script>
       const result = document.querySelector("#result");
@@ -193,6 +195,103 @@
           "Jump to latest did not resume following after search");
       }
 
+      async function checkUpdates() {
+        document.querySelector('[aria-controls="chatty-settings"]').click();
+        document.querySelector('[data-settings-tab="updates"]').click();
+        const updates = document.querySelector('[data-settings-panel="updates"]');
+        check(!updates.hidden && updates.textContent.includes('Installed version 0.10.2'), 'Settings did not show the installed version');
+        check(updates.querySelectorAll('.canty-update-release').length === 3, 'Settings release history is incomplete');
+        check(document.querySelector('.chatty-save').hidden, 'Updates tab should not ask to save settings');
+        document.querySelector('[data-settings-tab="chat"]').click();
+        check(!document.querySelector('.chatty-save').hidden, 'Returning to Chat did not restore Save settings');
+        document.querySelector('[data-settings-tab="updates"]').click();
+
+        const html = await (await fetch('../src/popup.html')).text();
+        const popup = document.createElement('iframe');
+        popup.title = 'Canty extension popup preview';
+        popup.style.cssText = 'position:absolute;left:370px;top:0;width:338px;height:600px;border:0';
+        document.body.append(popup);
+        const loaded = new Promise((resolve) => popup.addEventListener('load', resolve, { once: true }));
+        popup.srcdoc = html.replace('<head>', `<head><base href="${new URL('../src/', location).href}"><script>globalThis.chrome = parent.chrome;<\/script>`);
+        await loaded;
+        await settle();
+        const doc = popup.contentDocument;
+        check(doc.querySelector('#installed-version').textContent.includes('0.10.2'), 'Popup did not show the installed version');
+        doc.querySelector('summary').click();
+        await settle();
+        check(doc.querySelector('details').open && doc.querySelectorAll('.canty-update-release').length === 3, 'Popup update log did not open');
+        check(doc.querySelector('.canty-update-installed')?.parentElement.textContent.includes('0.10.2'), 'Installed badge is on the wrong release');
+        check(doc.documentElement.scrollWidth <= popup.clientWidth, 'Popup content overflows horizontally');
+        result.dataset.status = 'pass';
+        result.textContent = 'PASS update log: popup, settings, installed version, release history, and settings navigation';
+      }
+
+      async function checkAutomaticScroll(list) {
+        const jump = document.querySelector('.chatty-jump');
+        const latestIsVisible = () => jump.hidden && list.scrollHeight - list.clientHeight - list.scrollTop <= 1;
+        jump.click();
+        await settle();
+        // A browser/layout scroll reset has no preceding wheel, key, or pointer input.
+        // It must not be mistaken for a reader choosing to leave live chat.
+        for (let attempt = 0; attempt < 3; attempt += 1) {
+          list.scrollTop = 0;
+          list.dispatchEvent(new Event('scroll'));
+          await settle();
+          nativeList.append(nativeMessage(200 + attempt));
+          await settle();
+          check(latestIsVisible(), 'Automatic scroll reset paused live chat and left it at older messages');
+        }
+
+        const host = document.querySelector('.stream-chat');
+        host.style.display = 'none';
+        nativeList.append(nativeMessage(203));
+        await settle();
+        host.style.display = '';
+        await settle(8);
+        check(latestIsVisible(), 'Hiding and restoring chat lost follow-latest mode');
+
+        const burst = document.createDocumentFragment();
+        for (let index = 300; index < 900; index += 1) burst.append(nativeMessage(index));
+        nativeList.append(burst);
+        await settle(8);
+        check(latestIsVisible() && list.querySelector('[data-message-id="message-899"]'),
+          'Rolling past the chat history limit lost the newest message');
+
+        const pin = document.createElement('aside');
+        pin.className = 'pinned-chat__highlight-card';
+        const pinText = document.createElement('div');
+        pinText.className = 'pinned-chat__message';
+        pinText.textContent = 'A long pinned announcement. '.repeat(40);
+        pin.append(pinText);
+        document.querySelector('.chat-room__content').prepend(pin);
+        await settle();
+        for (const selector of ['.chatty-pinned-open', '.chatty-pinned-hide', '.chatty-pinned-open']) {
+          document.querySelector(selector).click();
+          await settle();
+          check(latestIsVisible(), 'Changing the pinned message view paused live chat');
+        }
+        pin.remove();
+        await settle();
+
+        for (const gesture of ['keyboard', 'pointer', 'touch']) {
+          if (gesture === 'keyboard') {
+            list.dispatchEvent(new KeyboardEvent('keydown', { key: 'Home', bubbles: true }));
+          } else {
+            list.dispatchEvent(new PointerEvent('pointerdown', {
+              pointerType: gesture === 'touch' ? 'touch' : 'mouse', button: 0, bubbles: true
+            }));
+          }
+          list.scrollTop = 0;
+          list.dispatchEvent(new Event('scroll'));
+          await settle();
+          check(!jump.hidden, `${gesture} scrolling did not pause live chat`);
+          if (gesture !== 'keyboard') document.dispatchEvent(new PointerEvent('pointerup'));
+          jump.click();
+          await settle();
+          check(latestIsVisible(), `Jump to latest failed after ${gesture} scrolling`);
+        }
+      }
+
       async function run() {
         const deadline = performance.now() + 1500;
         let list;
@@ -208,6 +307,13 @@
         if (new URLSearchParams(location.search).get("case") === "burst") {
           await settle();
           return measureBurst(list);
+        }
+        if (new URLSearchParams(location.search).get('case') === 'updates') return checkUpdates();
+        if (new URLSearchParams(location.search).get('case') === 'input') {
+          await settle();
+          result.dataset.status = 'pass';
+          result.textContent = 'PASS initial chat for browser input checks';
+          return;
         }
 
         list.scrollTop = list.scrollHeight;
@@ -279,8 +385,9 @@
         }
 
         await checkSearch(list);
+        await checkAutomaticScroll(list);
         result.dataset.status = "pass";
-        result.textContent = `PASS resize=${JSON.stringify(metrics)} stress={"gap":${finalGap},"clipped":${finalClipped}} search=pass`;
+        result.textContent = `PASS resize=${JSON.stringify(metrics)} stress={"gap":${finalGap},"clipped":${finalClipped}} search=pass automatic-scroll=pass history-rollover=pass pin-layout=pass keyboard/pointer/touch=pass`;
       }
 
       run().catch((error) => {

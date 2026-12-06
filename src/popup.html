@@ -7,14 +7,26 @@
     <link rel="stylesheet" href="popup.css">
   </head>
   <body>
-    <header><img src="../assets/icons/chatty-32.png" alt=""><strong>Canty for Twitch</strong></header>
+    <header>
+      <img src="../assets/icons/chatty-32.png" alt="">
+      <div>
+        <strong>Canty for Twitch</strong>
+        <span id="installed-version" class="muted" aria-live="polite"></span>
+      </div>
+    </header>
     <label class="switch-row">
       <span>Replace Twitch chat</span>
       <input id="enabled" type="checkbox">
     </label>
     <p>Open Canty’s gear on a Twitch channel to change chat appearance, performance, and automation.</p>
     <p class="muted">Twitch’s composer and Channel Points controls stay in place.</p>
+    <details class="update-log">
+      <summary>Update log</summary>
+      <div id="release-list" role="region" aria-label="Version history" tabindex="0"></div>
+    </details>
+    <p id="settings-error" class="error" role="alert" hidden></p>
     <script src="core.js"></script>
+    <script src="updates.js"></script>
     <script src="popup.js"></script>
   </body>
 </html>

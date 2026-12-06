@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Canty for Twitch",
-  "version": "0.10.1",
+  "version": "0.10.2",
   "description": "A compact, customizable Twitch chat with 7TV emotes, highlights, replies, and native Twitch controls.",
   "icons": {
     "16": "assets/icons/chatty-16.png",
@@ -21,7 +21,7 @@
   "content_scripts": [
     {
       "matches": ["https://www.twitch.tv/*"],
-      "js": ["src/core.js", "src/content.js"],
+      "js": ["src/core.js", "src/updates.js", "src/content.js"],
       "css": ["src/twitch.css"],
       "run_at": "document_idle"
     }

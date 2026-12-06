@@ -1,0 +1,125 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <title>Canty pinned message regression harness</title>
+    <style>
+      html, body { margin: 0; height: 100%; background: #0e0e10; }
+      .stream-chat { position: relative; display: flex; width: 340px; height: 640px; flex-direction: column; }
+      .chat-room__content { position: relative; display: flex; min-height: 0; flex: 1 1 auto; flex-direction: column; }
+      [data-a-target="chat-scroller"] { min-height: 0; flex: 1 1 auto; overflow: auto; }
+      .chat-input { flex: 0 0 90px; height: 90px; }
+    </style>
+    <link rel="stylesheet" href="../src/twitch.css">
+  </head>
+  <body>
+    <main class="stream-chat">
+      <div class="chat-room__content">
+        <div class="pinned-chat__highlight-card">
+          <span class="pinned-chat__pinned-by">Pinned by Moderator</span>
+          <div class="pinned-chat__message"></div>
+        </div>
+        <div data-a-target="chat-scroller"></div>
+        <div class="chat-input">
+          <div data-a-target="chat-input" contenteditable="true"></div>
+          <button data-a-target="chat-send-button" type="button">Send</button>
+        </div>
+      </div>
+    </main>
+    <pre id="result" data-status="pending">PENDING</pre>
+    <script>
+      globalThis.chrome = {
+        runtime: {
+          getManifest: () => ({ version: "0.10.2" }),
+          getURL: (path) => new URL(`../${path}`, location).href,
+          sendMessage: async () => ({ ok: false }),
+        },
+        storage: {
+          sync: {
+            get: async () => ({ chattySettings: { enabled: true } }),
+            set: async () => {},
+          },
+          onChanged: { addListener: () => {} },
+        },
+      };
+      const nativePin = document.querySelector('.pinned-chat__highlight-card');
+      const nativeBody = nativePin.querySelector('.pinned-chat__message');
+      nativeBody.textContent = 'A long pinned announcement with all the details you need to read. '.repeat(14);
+      const link = document.createElement('a');
+      link.href = 'https://www.twitch.tv/example';
+      link.textContent = 'Read more';
+      nativeBody.append(link);
+      const emote = document.createElement('img');
+      emote.alt = 'Kappa';
+      emote.src = '../assets/icons/chatty-32.png';
+      nativeBody.append(emote);
+    </script>
+    <script src="../src/core.js"></script>
+    <script src="../src/updates.js"></script>
+    <script src="../src/content.js"></script>
+    <script>
+      const result = document.querySelector('#result');
+      const nextFrame = () => new Promise((resolve) => requestAnimationFrame(resolve));
+      async function settle(frames = 4) {
+        for (let index = 0; index < frames; index += 1) await nextFrame();
+      }
+      function check(condition, message) { if (!condition) throw new Error(message); }
+      async function run() {
+        const deadline = performance.now() + 1500;
+        let panel;
+        while (performance.now() < deadline) {
+          panel = document.querySelector('.chatty-pinned');
+          if (panel && !panel.hidden) break;
+          await settle(1);
+        }
+        check(panel && !panel.hidden, 'Pinned message did not appear');
+        const content = panel.querySelector('.chatty-pinned-content');
+        const view = panel.querySelector('.chatty-pinned-open');
+        const hide = panel.querySelector('.chatty-pinned-hide');
+        const testCase = new URLSearchParams(location.search).get('case');
+        if (testCase !== 'hide') {
+          const previewHeight = content.clientHeight;
+          check(content.scrollHeight > previewHeight, 'Fixture must contain clipped pin text');
+          view.click();
+          await settle();
+          check(content.clientHeight > previewHeight && ['auto', 'scroll'].includes(getComputedStyle(content).overflowY),
+            'View did not reveal a readable, scrollable full pinned message');
+          check(view.getAttribute('aria-expanded') === 'true', 'View did not expose its expanded state');
+          content.scrollTop = content.scrollHeight;
+          check(content.scrollTop > 0, 'The end of the pinned message cannot be reached');
+          check(content.querySelector('a')?.href === link.href, 'Pinned link was lost');
+          check(content.querySelector('img')?.alt === 'Kappa', 'Pinned emote was lost');
+          view.click();
+          await settle();
+          check(content.clientHeight === previewHeight && view.getAttribute('aria-expanded') === 'false',
+            'Expanded pin could not be collapsed');
+        }
+        hide.click();
+        await settle();
+        check(!panel.hidden && content.hidden && !view.hidden && /show/i.test(view.textContent),
+          'Hide removed the controls needed to restore the pinned message');
+        view.click();
+        await settle();
+        check(!content.hidden && content.clientHeight > 0, 'Show did not restore the hidden pin');
+        hide.click();
+        nativeBody.textContent = 'A new pinned announcement';
+        await settle();
+        check(!panel.hidden && !content.hidden && content.textContent.includes('A new pinned announcement'),
+          'A new pin inherited the previous pin\'s hidden state');
+        hide.click();
+        nativePin.remove();
+        await settle();
+        check(panel.hidden, 'Expired pin left a stale Show control');
+        document.querySelector('.chat-room__content').prepend(nativePin);
+        await settle();
+        check(!panel.hidden && !content.hidden, 'Repinning the same message did not restore it');
+        result.dataset.status = 'pass';
+        result.textContent = 'PASS pinned message: view, collapse, hide, restore, new pin, expiry, and repin';
+      }
+      run().catch((error) => {
+        result.dataset.status = 'fail';
+        result.textContent = `FAIL ${error.message}`;
+      });
+    </script>
+  </body>
+</html>
